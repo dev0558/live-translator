@@ -590,31 +590,24 @@ CSP is what gets tested.
 
 ## Deployment
 
-### Free hosting on Hugging Face Spaces
+### Single container (Hugging Face Spaces and similar)
 
-A free Docker Space (CPU basic: 2 vCPU, 16 GB RAM) runs the whole app from one image,
-`docker/space.Dockerfile`: whisper.cpp, the backend, the web app and Caddy on port 7860, with
-the translation models baked in. The GitHub Action `.github/workflows/space.yml` copies this
-repository to the Space on every push to `main`, and the Space rebuilds itself.
+`docker/space.Dockerfile` builds one image that runs everything: whisper.cpp, the backend, the
+web app and Caddy on port 7860, with the translation models baked in. Use it on a host that runs
+a single container. Hugging Face Docker Spaces need a paid plan (PRO) as of November 2026; only
+static Spaces are free, and they cannot run this app.
 
-Trade-offs: 2 shared vCPUs make captions trail the speaker by much more than on a Mac, two talks
-at a time at most, and the Space sleeps after about two days without visitors (the first visit
-then takes a minute or two).
+- Settings: set `ACCESS_CODE` (8+ characters). The container hashes it at start-up and makes its
+  own token key; set `TOKEN_SECRET` as well to keep visitors signed in across restarts. On
+  Hugging Face the allowed origin comes from `SPACE_HOST`; elsewhere set `ALLOWED_ORIGINS` to the
+  site's `https://` address.
+- On Hugging Face, push this repository with `docker/space.Dockerfile` as `Dockerfile` and
+  `docker/space-README.md` as `README.md`.
+- 2 shared vCPUs make captions trail the speaker much further than on a Mac, and handle two talks
+  at once at most.
 
-1. On huggingface.co: **New Space**, SDK **Docker**, template **Blank**, hardware **CPU basic
-   (free)**, visibility **Public**. Note its id, for example `your-hf-name/live-translator`.
-2. In the Space's **Settings > Variables and secrets**, add a secret `ACCESS_CODE`: the code
-   listeners type (8+ characters). The container hashes it at start-up and makes its own token
-   key. Optionally add `TOKEN_SECRET` too, so visitors stay signed in across Space restarts.
-3. On huggingface.co: **Settings > Access Tokens > Create new token**, type **Fine-grained**, with
-   write access to that one Space only.
-4. In this GitHub repository's **Settings > Secrets and variables > Actions**, add the secret
-   `HF_TOKEN` (the token from step 3) and the variable `HF_SPACE` (the id from step 1).
-5. **Actions > Deploy to Hugging Face Space > Run workflow.** The first build takes about 15 to 25
-   minutes.
-
-Open the app at `https://<owner>-<space>.hf.space`, not on the Space page: the app refuses to be
-framed, and the microphone needs the direct address.
+Open the app at its own address (`https://<owner>-<space>.hf.space` on Hugging Face), not inside
+another page: the app refuses to be framed, and the microphone needs the direct address.
 
 ### Coolify
 

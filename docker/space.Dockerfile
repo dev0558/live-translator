@@ -1,9 +1,8 @@
-# All-in-one image for a free Hugging Face Space (Docker SDK, CPU basic: 2 vCPU, 16 GB RAM).
+# All-in-one image for a single-container host, such as a Hugging Face Docker Space (paid plan).
 # One container runs whisper.cpp, the backend, the web app and Caddy on port 7860, because a
 # Space runs a single container. The translation models are downloaded at build time, so a Space
 # waking from sleep starts in seconds instead of downloading 1.5 GB.
 #
-# .github/workflows/space.yml copies the repository to the Space with this file as its Dockerfile.
 # Local test:
 #   docker build -f docker/space.Dockerfile -t lt-space .
 #   docker run --rm -p 7860:7860 -e SPACE_HOST=localhost:7860 -e ALLOWED_ORIGINS=http://localhost:7860 \
