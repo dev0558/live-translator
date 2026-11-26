@@ -15,6 +15,8 @@ interface LanguagePickerProps {
   options: readonly LanguageOption[];
   recent: readonly string[];
   allowAuto?: boolean;
+  /** Shown instead of the chosen name on the trigger (the detected language while on auto-detect). */
+  displayName?: string | undefined;
   onChange: (tag: string) => void;
 }
 
@@ -22,7 +24,16 @@ interface LanguagePickerProps {
  * Searchable language picker. Uses a native modal <dialog>, which provides focus trapping,
  * Escape to close and an inert background without extra code. Full screen on phones.
  */
-export function LanguagePicker({ label, title, value, options, recent, allowAuto, onChange }: LanguagePickerProps) {
+export function LanguagePicker({
+  label,
+  title,
+  value,
+  options,
+  recent,
+  allowAuto,
+  displayName,
+  onChange,
+}: LanguagePickerProps) {
   const t = useTranslations("languages");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -81,27 +92,27 @@ export function LanguagePicker({ label, title, value, options, recent, allowAuto
         type="button"
         onClick={open}
         aria-haspopup="dialog"
-        className="flex min-h-12 min-w-0 flex-1 flex-col items-start justify-center rounded-lg border border-border bg-surface px-3 py-1 text-start"
+        className="flex min-h-14 min-w-0 flex-1 flex-col items-start justify-center rounded-xl px-3 py-1.5 text-start hover:bg-surface-2"
       >
-        <span className="text-xs text-muted">{label}</span>
-        <span className="w-full truncate font-semibold">{currentName}</span>
+        <span className="w-full truncate text-sm text-muted">{label}</span>
+        <span className="w-full truncate text-lg leading-tight font-semibold">{displayName ?? currentName}</span>
       </button>
 
       <dialog
         ref={dialogRef}
         aria-labelledby={titleId}
-        className="m-0 h-dvh max-h-none w-full max-w-none flex-col bg-bg p-0 text-fg backdrop:bg-black/70 open:flex sm:m-auto sm:h-[80dvh] sm:max-w-md sm:rounded-2xl sm:border sm:border-border"
+        className="m-0 h-dvh max-h-none w-full max-w-none flex-col bg-surface p-0 text-fg open:flex sm:m-auto sm:h-[80dvh] sm:max-w-md sm:rounded-[1.25rem] sm:border sm:border-border"
       >
-        <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-          <h2 id={titleId} className="flex-1 text-lg font-semibold">
+        <div className="flex items-center gap-3 px-5 pt-5 pb-2">
+          <h2 id={titleId} className="flex-1 text-xl font-semibold">
             {title}
           </h2>
-          <button type="button" onClick={close} className="min-h-10 rounded-md px-3 text-muted underline">
+          <button type="button" onClick={close} className="min-h-11 rounded-xl px-3 text-muted underline underline-offset-4">
             {t("close")}
           </button>
         </div>
 
-        <div className="border-b border-border p-3">
+        <div className="border-b border-border px-4 pt-2 pb-4">
           <input
             ref={searchRef}
             type="search"
@@ -113,7 +124,7 @@ export function LanguagePicker({ label, title, value, options, recent, allowAuto
             autoComplete="off"
             spellCheck={false}
             enterKeyHint="go"
-            className="min-h-12 w-full rounded-lg border border-border bg-surface-2 px-3 text-lg"
+            className="min-h-12 w-full rounded-xl border border-border bg-bg px-4 text-lg placeholder:text-muted"
           />
         </div>
 
@@ -145,7 +156,7 @@ export function LanguagePicker({ label, title, value, options, recent, allowAuto
 function Section({ heading, children }: { heading: string | null; children: React.ReactNode }) {
   return (
     <section className="pt-2">
-      {heading && <h3 className="px-4 pt-2 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">{heading}</h3>}
+      {heading && <h3 className="px-5 pt-3 pb-1 text-sm text-muted">{heading}</h3>}
       <ul>{children}</ul>
     </section>
   );
@@ -166,7 +177,7 @@ function LanguageRow({ option: o, selected, onClick }: { option: LanguageOption;
               {o.endonym}
             </bdi>
           )}
-          <span className="font-mono text-xs">{o.tag}</span>
+          <span className="text-xs">{o.tag}</span>
         </span>
       }
     />
@@ -190,11 +201,11 @@ function Option({
         type="button"
         onClick={onClick}
         aria-pressed={selected}
-        className={`flex min-h-14 w-full flex-col items-start justify-center px-4 py-2 text-start ${
-          selected ? "bg-surface-2" : "hover:bg-surface"
+        className={`flex min-h-14 w-full flex-col items-start justify-center border-s-[3px] px-5 py-2 text-start ${
+          selected ? "border-accent bg-surface-2" : "border-transparent hover:bg-surface-2"
         }`}
       >
-        <span className={`text-base ${selected ? "font-semibold text-accent" : ""}`}>{name}</span>
+        <span className={`text-base ${selected ? "font-semibold" : ""}`}>{name}</span>
         <span className="text-sm text-muted">{detail}</span>
       </button>
     </li>

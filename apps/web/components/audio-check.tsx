@@ -153,7 +153,7 @@ export function AudioCheck() {
   return (
     <>
       <header className="flex flex-col gap-2">
-        <Link href="/" className="text-sm text-accent underline">
+        <Link href="/start" className="text-sm text-fg underline decoration-border underline-offset-4">
           {t("back")}
         </Link>
         <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>

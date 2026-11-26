@@ -70,6 +70,10 @@ export class TranslationSession {
       onError: (e: ProviderError) => {
         if (this.route === streamRoute) void this.onProviderError(e);
       },
+      onLanguageMismatch: (heard: string) => {
+        if (this.route !== streamRoute || this.stopped || r.languages.mode !== "fixed") return;
+        this.deps.send({ type: "lang-mismatch", chosen: r.languages.language, heard });
+      },
     };
     this.stream =
       r.kind === "combined"

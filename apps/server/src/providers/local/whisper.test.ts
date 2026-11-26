@@ -25,6 +25,15 @@ describe("whisper helpers", () => {
 
   it("parses whisper-server JSON that contains raw control characters", () => {
     expect(parseWhisperJson('{"language":"german","text":"Hallo\nWelt\t!"}')).toEqual({ language: "german", text: "Hallo Welt !" });
+    const verbose = JSON.stringify({
+      language: "arabic",
+      text: " سرقب",
+      segments: [
+        { text: " سرقب", avg_logprob: -2.4 },
+        { text: " ab", avg_logprob: -0.4 },
+      ],
+    });
+    expect(parseWhisperJson(verbose).avgLogprob).toBeCloseTo((-2.4 * 4 + -0.4 * 2) / 6);
   });
 
   it("drops silence hallucinations and non-speech", () => {
@@ -32,6 +41,13 @@ describe("whisper helpers", () => {
     expect(cleanTranscript("Thanks for watching!")).toBe("");
     expect(cleanTranscript("ご視聴ありがとうございました")).toBe("");
     expect(cleanTranscript("[Music]")).toBe("");
+    expect(cleanTranscript(" اشتركوا في القناة")).toBe("");
+    expect(cleanTranscript(" you")).toBe("");
+    expect(cleanTranscript("And.")).toBe("");
+    expect(cleanTranscript("You can do it.")).toBe("You can do it.");
+    expect(cleanTranscript("ترجمة نانسي قنقر")).toBe("");
+    expect(cleanTranscript("Subtitles by the Amara.org community, thanks")).toBe("");
+    expect(cleanTranscript("مرحبا بكم في مؤتمر التقنية")).toBe("مرحبا بكم في مؤتمر التقنية");
     expect(cleanTranscript("...")).toBe("");
     expect(cleanTranscript("Thank you all for coming today.")).toBe("Thank you all for coming today.");
     expect(cleanTranscript("  Willkommen   zur Konferenz ")).toBe("Willkommen zur Konferenz");
@@ -79,6 +95,118 @@ async function run(
 }
 
 describe("WhisperSpeechToText", () => {
+  it("redoes finals on the accurate server only for languages that need it, falling back if it is down", async () => {
+    // With partials, their detection sends the final straight to the right server; without any
+    // (a short utterance), the fast final's own detection decides.
+    const cases = [
+      { lang: "hindi", text: "नमस्ते", down: false, partials: true, finals: ["big"], accurate: true },
+      { lang: "hindi", text: "नमस्ते", down: true, partials: true, finals: ["big", "small"], accurate: false },
+      { lang: "hindi", text: "नमस्ते", down: false, partials: false, finals: ["small", "big"], accurate: true },
+      { lang: "hindi", text: "नमस्ते", down: true, partials: false, finals: ["small", "big"], accurate: false },
+      { lang: "spanish", text: "Hola", down: false, partials: true, finals: ["small"], accurate: false },
+    ];
+    for (const c of cases) {
+      const calls: { host: string; final: boolean; language: unknown }[] = [];
+      const fetchImpl = (async (url: string, init: RequestInit) => {
+        const form = init.body as FormData;
+        const host = new URL(url).host;
+        calls.push({ host, final: form.get("temperature_inc") === "0.2", language: form.get("language") });
+        if (c.down && host === "big") throw new Error("connection refused");
+        const text = host === "big" ? `${c.text}!` : c.text;
+        return new Response(JSON.stringify({ language: c.lang, text }));
+      }) as unknown as typeof fetch;
+      const segments: RecognitionSegment[] = [];
+      const errors: ProviderError[] = [];
+      const partialIntervalMs = c.partials ? 500 : 60_000;
+      const stream = await new WhisperSpeechToText({ url: "http://small", finalUrl: "http://big", fetch: fetchImpl, partialIntervalMs }).start({
+        sampleRate: 16_000,
+        languages: { mode: "auto" },
+        onSegment: (seg) => segments.push(seg),
+        onError: (e) => errors.push(e),
+      });
+      for (const f of syntheticFrames({ bursts: 1, toneMs: 2500, silenceMs: 1000 })) {
+        stream.write(decodeFrame(f.data).pcm);
+        await new Promise((r) => setImmediate(r));
+      }
+      await stream.end();
+      expect(errors).toEqual([]);
+      expect(calls.filter((x) => !x.final).every((x) => x.host === "small")).toBe(true);
+      const finals = calls.filter((x) => x.final);
+      expect(finals.map((x) => x.host)).toEqual(c.finals);
+      // The accurate pass is told the detected language instead of detecting again.
+      for (const x of finals.filter((f) => f.host === "big")) expect(x.language).toBe("hi");
+      const shown = segments.filter((seg) => seg.kind === "final").map((seg) => seg.text);
+      expect(shown).toEqual([c.accurate ? `${c.text}!` : c.text]);
+    }
+  });
+
+  it("reports once when the chosen language does not match what is spoken", async () => {
+    const forms: FormData[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      const form = init.body as FormData;
+      forms.push(form);
+      // Forced to English, Whisper "hears" English; left to detect, it hears Hindi.
+      const body = form.get("language") === "auto" ? '{"language":"hindi","text":"नमस्ते"}' : '{"language":"english","text":"Hello there"}';
+      return new Response(body);
+    }) as unknown as typeof fetch;
+    const heard: string[] = [];
+    const stream = await new WhisperSpeechToText({ url: "http://w", fetch: fetchImpl, partialIntervalMs: 60_000 }).start({
+      sampleRate: 16_000,
+      languages: { mode: "fixed", language: "en-US" },
+      onSegment: () => undefined,
+      onError: () => undefined,
+      onLanguageMismatch: (lang) => heard.push(lang),
+    });
+    for (const f of syntheticFrames({ bursts: 4, toneMs: 2500, silenceMs: 1000 })) {
+      stream.write(decodeFrame(f.data).pcm);
+      await new Promise((r) => setImmediate(r));
+    }
+    await stream.end();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(heard).toEqual(["hi"]);
+    // Finals themselves stay on the chosen language.
+    expect(forms.filter((f) => f.get("temperature_inc") === "0.2").every((f) => f.get("language") === "en")).toBe(true);
+  });
+
+  it("does not report a mismatch when the chosen language is right", async () => {
+    const fetchImpl = (async () => new Response('{"language":"english","text":"Hello there"}')) as unknown as typeof fetch;
+    const heard: string[] = [];
+    const stream = await new WhisperSpeechToText({ url: "http://w", fetch: fetchImpl, partialIntervalMs: 60_000 }).start({
+      sampleRate: 16_000,
+      languages: { mode: "fixed", language: "en" },
+      onSegment: () => undefined,
+      onError: () => undefined,
+      onLanguageMismatch: (lang) => heard.push(lang),
+    });
+    for (const f of syntheticFrames({ bursts: 3, toneMs: 2500, silenceMs: 1000 })) {
+      stream.write(decodeFrame(f.data).pcm);
+      await new Promise((r) => setImmediate(r));
+    }
+    await stream.end();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(heard).toEqual([]);
+  });
+
+  it("sends finals straight to the accurate server when the chosen language needs it", async () => {
+    const hosts: string[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      if ((init.body as FormData).get("temperature_inc") === "0.2") hosts.push(new URL(url).host);
+      return new Response('{"language":"hindi","text":"नमस्ते"}');
+    }) as unknown as typeof fetch;
+    const stream = await new WhisperSpeechToText({ url: "http://small", finalUrl: "http://big", fetch: fetchImpl, partialIntervalMs: 500 }).start({
+      sampleRate: 16_000,
+      languages: { mode: "fixed", language: "hi-IN" },
+      onSegment: () => undefined,
+      onError: () => undefined,
+    });
+    for (const f of syntheticFrames({ bursts: 1, toneMs: 2500, silenceMs: 1000 })) {
+      stream.write(decodeFrame(f.data).pcm);
+      await new Promise((r) => setImmediate(r));
+    }
+    await stream.end();
+    expect(hosts).toEqual(["big"]);
+  });
+
   it("emits partials and one final per utterance, with the detected language", async () => {
     const server = fakeServer(() => ({ body: '{"language":"arabic","text":"مرحبا بكم"}' }));
     const { segments, errors } = await run(server.fetchImpl);

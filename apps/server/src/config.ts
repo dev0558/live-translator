@@ -62,6 +62,14 @@ const envSchema = z.object({
   ECHO_LANGUAGES: list("ar-AE,zh-CN,ja-JP,hi-IN,es-ES,de-DE"),
   /** whisper.cpp server for the "whisper" recognizer. */
   WHISPER_URL: z.string().url().default("http://127.0.0.1:8178"),
+  /** Optional whisper-server with a larger model, used for final captions only. */
+  WHISPER_FINAL_URL: z.string().url().optional(),
+  /** Languages whose finals use WHISPER_FINAL_URL ("all", or a comma list); default South Asian. */
+  WHISPER_FINAL_LANGUAGES: z.string().optional(),
+  /** How often a partial (grey) caption is requested while someone speaks. Raise on CPU-only servers. */
+  WHISPER_PARTIAL_INTERVAL_MS: int(1000, 250, 10_000),
+  /** Per-request timeout for whisper-server. CPU-only servers need longer than the GPU default. */
+  WHISPER_TIMEOUT_MS: int(30_000, 1000, 300_000),
   /** Hugging Face model id and cache for the "nllb" translator (relative to the repo root). */
   NLLB_MODEL: z.string().default("Xenova/nllb-200-distilled-600M"),
   NLLB_DTYPE: z.enum(["q8", "fp32", "fp16", "q4"]).default("q8"),

@@ -138,3 +138,19 @@ export function saveLanguages(prefs: LanguagePrefs): void {
 export function pushRecent(list: readonly string[], tag: string): string[] {
   return [tag, ...list.filter((t) => t !== tag)].slice(0, MAX_RECENT);
 }
+
+/** Guided tours ("entry", "live") are shown once per device; "Show me around" replays them. */
+const GUIDE_KEY = "lt.guide";
+
+export type GuideName = "entry" | "live";
+
+export function hasSeenGuide(name: GuideName): boolean {
+  const v = read(GUIDE_KEY);
+  return typeof v === "object" && v !== null && (v as Record<string, unknown>)[name] === true;
+}
+
+export function markGuideSeen(name: GuideName): void {
+  const v = read(GUIDE_KEY);
+  const prev = typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
+  write(GUIDE_KEY, { ...prev, [name]: true });
+}

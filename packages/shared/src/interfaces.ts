@@ -36,6 +36,11 @@ export interface ProviderError {
 export interface RecognitionCallbacks {
   onSegment(segment: RecognitionSegment): void;
   onError(error: ProviderError): void;
+  /**
+   * The speaker's language was chosen, but the audio keeps sounding like another language (BCP-47
+   * tag). Optional: providers that can detect it call it at most once per heard language.
+   */
+  onLanguageMismatch?(heard: string): void;
 }
 
 export interface RecognitionOptions extends RecognitionCallbacks {

@@ -74,13 +74,13 @@ export function ConsentGate() {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-6">
-      <h2 className="text-xl font-semibold">{t("title")}</h2>
+      <h1 className="text-3xl leading-tight font-semibold">{t("title")}</h1>
       <div className="flex flex-col gap-3 text-base leading-relaxed">
         <p>{t("howItWorks")}</p>
         <p>{t("noStorage")}</p>
       </div>
 
-      <section className="rounded-xl border border-border bg-surface p-4">
+      <section data-guide="providers" className="rounded-2xl border border-border bg-surface p-4">
         <h3 className="mb-3 font-semibold">{t("providersHeading")}</h3>
         <ul className="flex flex-col gap-3">
           {info.providers.map((p) => (
@@ -99,55 +99,58 @@ export function ConsentGate() {
 
       <p className="text-sm text-muted">{t("otherPeople")}</p>
 
-      <label className="flex min-h-11 items-start gap-3">
-        <input
-          type="checkbox"
-          className="mt-1 size-6 shrink-0 accent-accent"
-          checked={agreed}
-          onChange={(e) => setAgreed(e.target.checked)}
-          required
-        />
-        <span>{t("agree")}</span>
-      </label>
-
-      {!granted && (
-        <label className="flex flex-col gap-2">
-          <span className="font-medium">{t("accessCode")}</span>
+      <div data-guide="access" className="flex flex-col gap-6">
+        <label className="flex min-h-11 items-start gap-3">
           <input
-            type="password"
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            maxLength={256}
+            type="checkbox"
+            className="mt-1 size-6 shrink-0 accent-accent"
+            checked={agreed}
+            onChange={(e) => setAgreed(e.target.checked)}
             required
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            className="min-h-12 rounded-lg border border-border bg-surface-2 px-3 text-lg"
           />
-          <span className="text-sm text-muted">{t("accessCodeHint")}</span>
+          <span>{t("agree")}</span>
         </label>
-      )}
+
+        {!granted && (
+          <label className="flex flex-col gap-2">
+            <span className="font-medium">{t("accessCode")}</span>
+            <input
+              type="password"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              maxLength={256}
+              required
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              className="min-h-12 rounded-xl border border-border bg-bg px-4 text-lg"
+            />
+            <span className="text-sm text-muted">{t("accessCodeHint")}</span>
+          </label>
+        )}
+      </div>
 
       {error && (
-        <p role="alert" className="rounded-lg border border-danger/50 bg-danger/10 p-3 text-danger">
+        <p role="alert" className="rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-danger">
           {te(error)}
         </p>
       )}
 
       <button
         type="submit"
+        data-guide="launch"
         disabled={!agreed || busy || (!granted && code.length === 0)}
-        className="min-h-14 rounded-xl bg-fg px-6 text-lg font-semibold text-bg disabled:opacity-50"
+        className="min-h-14 rounded-2xl bg-fg px-6 text-lg font-semibold text-bg disabled:opacity-40"
       >
         {busy ? t("working") : t("continue")}
       </button>
 
       <div className="flex flex-wrap justify-between gap-3 text-sm">
-        <Link href="/audio-check" className="text-accent underline">
+        <Link href="/audio-check" className="text-fg underline decoration-border underline-offset-4 hover:decoration-fg">
           {t("audioCheck")}
         </Link>
         {granted && (
-          <button type="button" onClick={forget} className="text-muted underline">
+          <button type="button" onClick={forget} className="text-muted underline underline-offset-4">
             {t("forget")}
           </button>
         )}

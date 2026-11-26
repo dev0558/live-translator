@@ -1,5 +1,5 @@
 import { encodeWav, int16ToFloat, rms, TARGET_SAMPLE_RATE, toDbfs } from "@lt/shared/audio";
-import { baseLanguage, canonicalizeTag } from "@lt/shared/bcp47";
+import { baseLanguage, canonicalizeTag, sameLanguage } from "@lt/shared/bcp47";
 import type {
   RecognitionOptions,
   RecognitionSegment,
@@ -62,22 +62,68 @@ export function chineseScriptTag(text: string): "zh-Hans" | "zh-Hant" {
  */
 const HALLUCINATIONS = new Set(
   [
+    // Lone words Whisper emits for pauses, breathing and background music.
+    "you",
+    "and",
+    "the",
+    "i",
+    "or",
+    "so",
+    "a",
+    "hmm",
+    "mm",
+    "um",
+    "uh",
+    "oh",
+    "bye",
     "thank you",
     "thanks for watching",
     "thank you for watching",
     "thank you very much",
     "please subscribe",
+    "subscribe to the channel",
+    "please like and subscribe",
+    "see you in the next video",
     "subtitles by the amara.org community",
     "ご視聴ありがとうございました",
     "字幕由amara.org社区提供",
     "字幕by索兰娅",
     "请不吝点赞 订阅 转发 打赏支持明镜与点点栏目",
     "sous-titres réalisés par la communauté d'amara.org",
+    "merci d'avoir regardé",
     "untertitel der amara.org-community",
+    "vielen dank fürs zuschauen",
+    "untertitelung des zdf 2020",
+    "gracias por ver el video",
+    "subtítulos realizados por la comunidad de amara.org",
     "продолжение следует",
+    "спасибо за просмотр",
     "シーユーネクストタイム",
+    "시청해주셔서 감사합니다",
+    // Arabic YouTube outros and subtitle credits, produced on silence and room noise.
+    "اشتركوا في القناة",
+    "اشتركوا في القناة ليصلكم كل جديد",
+    "لا تنسوا الاشتراك في القناة",
+    "شكرا للمشاهدة",
+    "شكرا على المشاهدة",
+    "شكرا لكم على المشاهدة",
+    "شكرا لمشاهدتكم",
+    "ترجمة نانسي قنقر",
+    "المترجم نانسي قنقر",
+    "शुक्रिया",
+    "देखने के लिए धन्यवाद",
   ].map((s) => normalizeForCompare(s)),
 );
+
+/** Subtitle credits Whisper invents on noise; dropped wherever they appear in the text. */
+const CREDIT_MARKERS = ["amara.org", "نانسي قنقر", "dimatorzok", "untertitel im auftrag des zdf"];
+
+/**
+ * Average log-probability (per token) below which output is treated as noise. Real speech
+ * measured about -0.07 to -0.5; room noise came back as "سرقب" at -2.4. OpenAI's own Whisper
+ * treats below -1.0 as a failed decode; this is a little more lenient for noisy rooms.
+ */
+export const MIN_AVG_LOGPROB = -1.5;
 
 function normalizeForCompare(s: string): string {
   return s
@@ -91,23 +137,52 @@ export function cleanTranscript(raw: string): string {
   const text = raw.replace(/\s+/g, " ").trim();
   if (!/\p{L}/u.test(text)) return "";
   if (HALLUCINATIONS.has(normalizeForCompare(text))) return "";
+  const lower = text.toLowerCase();
+  if (CREDIT_MARKERS.some((m) => lower.includes(m))) return "";
   // A bracketed sound description only, e.g. "[Music]" or "(applause)".
   if (/^[[(（【].*[\])）】]$/u.test(text)) return "";
   return text;
 }
 
 /** whisper-server emits raw control characters inside JSON strings; make it parseable. */
-export function parseWhisperJson(body: string): { text: string; language?: string } {
-  const parsed = JSON.parse(body.replace(/[\u0000-\u001f]/g, " ")) as { text?: unknown; language?: unknown };
+export function parseWhisperJson(body: string): { text: string; language?: string; avgLogprob?: number } {
+  const parsed = JSON.parse(body.replace(/[\u0000-\u001f]/g, " ")) as { text?: unknown; language?: unknown; segments?: unknown };
+  // verbose_json: weight each segment's average log-probability by its text length.
+  let weighted = 0;
+  let total = 0;
+  if (Array.isArray(parsed.segments)) {
+    for (const seg of parsed.segments as { text?: unknown; avg_logprob?: unknown }[]) {
+      if (typeof seg.avg_logprob !== "number" || typeof seg.text !== "string") continue;
+      const n = Math.max(1, seg.text.trim().length);
+      weighted += seg.avg_logprob * n;
+      total += n;
+    }
+  }
   return {
     text: typeof parsed.text === "string" ? parsed.text : "",
     ...(typeof parsed.language === "string" ? { language: parsed.language } : {}),
+    ...(total > 0 ? { avgLogprob: weighted / total } : {}),
   };
 }
+
+/** Languages the small model mishears badly (measured for Hindi: "तक्नी की सम्यलन" for "तकनीकी सम्मेलन"). */
+const ACCURATE_BY_DEFAULT = ["hi", "ur", "bn", "ta", "te", "mr", "gu", "pa", "kn", "ml", "ne", "si", "as", "or"];
 
 export interface WhisperOptions {
   /** Base URL of whisper-server, e.g. http://127.0.0.1:8178 */
   url: string;
+  /**
+   * Optional second whisper-server running a larger, slower, more accurate model, for the final
+   * captions (what gets translated) of the languages in `finalLanguages`. Partials always use
+   * `url`, a small fast model, so grey text keeps up. If it fails, the fast result is used.
+   */
+  finalUrl?: string;
+  /**
+   * Languages whose finals go to `finalUrl`, or "all". With auto-detect, the fast model's
+   * detection decides. Default: South Asian languages, which the small model mishears badly;
+   * for most others it is accurate and about 3x faster.
+   */
+  finalLanguages?: readonly string[] | "all";
   partialIntervalMs?: number;
   /** Silence that ends an utterance. */
   hangoverMs?: number;
@@ -129,6 +204,8 @@ export class WhisperSpeechToText implements SpeechToText {
   constructor(opts: WhisperOptions) {
     this.opts = {
       url: opts.url.replace(/\/$/, ""),
+      finalUrl: (opts.finalUrl ?? opts.url).replace(/\/$/, ""),
+      finalLanguages: opts.finalLanguages ?? ACCURATE_BY_DEFAULT,
       partialIntervalMs: opts.partialIntervalMs ?? 1000,
       hangoverMs: opts.hangoverMs ?? 700,
       maxSegmentMs: opts.maxSegmentMs ?? 12_000,
@@ -155,6 +232,8 @@ interface Utterance {
   chunks: Int16Array[];
   samples: number;
   lastVoiceSample: number;
+  /** Language the latest partial detected, so the final can pick its recognizer up front. */
+  partialLang?: string | null;
 }
 
 class WhisperStream implements RecognitionStream {
@@ -172,6 +251,10 @@ class WhisperStream implements RecognitionStream {
   private readonly controller = new AbortController();
   private readonly fixedLanguage: string | null;
   private readonly prompt: string | null;
+  /** Chosen-language check: finals seen, and the language the last check heard instead. */
+  private checkedFinals = 0;
+  private mismatchLang: string | null = null;
+  private readonly reportedMismatches = new Set<string>();
 
   constructor(
     private readonly opts: Required<Omit<WhisperOptions, "fetch">> & { fetch: typeof fetch },
@@ -256,7 +339,11 @@ class WhisperStream implements RecognitionStream {
       .then((r) => {
         // Drop a partial that returns after its utterance ended or was superseded, and empty
         // ones (an empty final means "retract"; an empty partial means nothing).
-        if (!r || r.text === "" || this.current?.id !== u.id || this.closed) return;
+        if (!r || this.current?.id !== u.id || this.closed) return;
+        // Keep the detection even from an empty partial: on Hindi the small model often returns
+        // no text but the right language, which is enough to send the final to the accurate model.
+        if (r.lang) u.partialLang = r.lang;
+        if (r.text === "") return;
         this.emit("partial", u, r, audioEnd);
       })
       .finally(() => {
@@ -268,10 +355,11 @@ class WhisperStream implements RecognitionStream {
     this.current = null;
     if ((u.lastVoiceSample - u.startSample) / MS < this.opts.minSpeechMs) return;
     const audio = concat(u.chunks, u.samples);
+    if (this.fixedLanguage) this.checkLanguage(audio, (u.lastVoiceSample - u.startSample) / MS);
     this.pendingFinals++;
     this.finals = this.finals.then(async () => {
       try {
-        const r = await this.transcribe(audio, true);
+        const r = await this.transcribe(audio, true, u.partialLang ?? null);
         // An empty final retracts any partial shown for this utterance.
         this.emit("final", u, r ?? { text: "", lang: null }, u.lastVoiceSample);
       } finally {
@@ -293,32 +381,59 @@ class WhisperStream implements RecognitionStream {
     this.options.onSegment(segment);
   }
 
-  private async transcribe(audio: Int16Array, final: boolean): Promise<{ text: string; lang: string | null } | null> {
-    if (this.failed) return null;
-    const form = new FormData();
-    form.append("file", new Blob([encodeWav(audio, TARGET_SAMPLE_RATE)], { type: "audio/wav" }), "audio.wav");
-    form.append("response_format", "verbose_json");
-    form.append("language", this.fixedLanguage ?? "auto");
-    form.append("temperature", "0");
-    // Fallback re-decodes when output looks degenerate; worth the time only for finals.
-    form.append("temperature_inc", final ? "0.2" : "0");
-    form.append("no_timestamps", "true");
-    if (this.prompt) form.append("prompt", this.prompt);
+  /**
+   * With a chosen language Whisper never reports what it hears: it forces the audio into that
+   * language (Hindi with "English" chosen comes out as made-up English). So for the first finals,
+   * then every fifth, ask the fast model to detect the language too, and report a mismatch after
+   * two checks in a row hear the same other language. Runs alongside the final, adding no delay.
+   */
+  private checkLanguage(audio: Int16Array, speechMs: number): void {
+    const n = this.checkedFinals++;
+    if (speechMs < 1500 || (n >= 3 && n % 5 !== 0)) return;
+    void this.tryRequest(this.opts.url, audio, false, null).then((r) => {
+      if (!r?.lang || this.closed || !this.fixedLanguage) return;
+      const chosen = whisperCodeToBcp47(this.fixedLanguage) ?? this.fixedLanguage;
+      if (sameLanguage(r.lang, chosen)) {
+        this.mismatchLang = null;
+        return;
+      }
+      const heard = baseLanguage(r.lang) === "zh" ? r.lang : baseLanguage(r.lang);
+      if (this.mismatchLang === heard && !this.reportedMismatches.has(heard)) {
+        this.reportedMismatches.add(heard);
+        this.options.onLanguageMismatch?.(heard);
+      }
+      this.mismatchLang = heard;
+    });
+  }
 
+  private needsAccurate(tag: string): boolean {
+    const langs = this.opts.finalLanguages;
+    return langs === "all" || langs.includes(baseLanguage(tag));
+  }
+
+  private async transcribe(
+    audio: Int16Array,
+    final: boolean,
+    partialLang: string | null = null,
+  ): Promise<{ text: string; lang: string | null } | null> {
+    if (this.failed) return null;
+    const accurate = final && this.opts.finalUrl !== this.opts.url;
     try {
-      const timeout = AbortSignal.timeout(this.opts.requestTimeoutMs);
-      const res = await this.opts.fetch(`${this.opts.url}/inference`, {
-        method: "POST",
-        body: form,
-        signal: AbortSignal.any([timeout, this.controller.signal]),
-      });
-      if (!res.ok) throw new Error(`whisper-server HTTP ${res.status}`);
-      const body = parseWhisperJson(await res.text());
-      const text = cleanTranscript(body.text);
-      const code = body.language ? NAME_TO_CODE.get(body.language.toLowerCase()) : undefined;
-      let lang = code ? whisperCodeToBcp47(code) : null;
-      if (lang === "zh") lang = chineseScriptTag(text);
-      return { text, lang };
+      // The language is chosen, or the partials already detected it, and it needs the accurate
+      // model (or all do): skip the fast pass. On a language the small model mishears, that pass
+      // is also slow, because its garbled output triggers the temperature-fallback re-decodes.
+      const known = this.fixedLanguage ?? (partialLang ? bcp47ToWhisperCode(partialLang) : null);
+      const direct = accurate && (this.opts.finalLanguages === "all" || (known !== null && this.needsAccurate(known)));
+      if (direct) {
+        const r = await this.tryRequest(this.opts.finalUrl, audio, final, known);
+        if (r) return r;
+      }
+      const fast = await this.request(this.opts.url, audio, final, this.fixedLanguage);
+      if (accurate && !direct && fast.lang && this.needsAccurate(fast.lang)) {
+        // Detected a language the fast model gets wrong: redo it accurately, keeping the detection.
+        return (await this.tryRequest(this.opts.finalUrl, audio, final, bcp47ToWhisperCode(fast.lang))) ?? fast;
+      }
+      return fast;
     } catch (cause) {
       if (this.controller.signal.aborted) return null;
       if (!this.failed) {
@@ -327,6 +442,47 @@ class WhisperStream implements RecognitionStream {
       }
       return null;
     }
+  }
+
+  /** request(), but null instead of throwing, so the caller can fall back to the fast model. */
+  private async tryRequest(base: string, audio: Int16Array, final: boolean, language: string | null) {
+    try {
+      return await this.request(base, audio, final, language);
+    } catch {
+      return null;
+    }
+  }
+
+  private async request(
+    base: string,
+    audio: Int16Array,
+    final: boolean,
+    language: string | null,
+  ): Promise<{ text: string; lang: string | null }> {
+    const form = new FormData();
+    form.append("file", new Blob([encodeWav(audio, TARGET_SAMPLE_RATE)], { type: "audio/wav" }), "audio.wav");
+    form.append("response_format", "verbose_json");
+    form.append("language", language ?? "auto");
+    form.append("temperature", "0");
+    // Fallback re-decodes when output looks degenerate; worth the time only for finals.
+    form.append("temperature_inc", final ? "0.2" : "0");
+    form.append("no_timestamps", "true");
+    if (this.prompt) form.append("prompt", this.prompt);
+
+    const timeout = AbortSignal.timeout(this.opts.requestTimeoutMs);
+    const res = await this.opts.fetch(`${base}/inference`, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.any([timeout, this.controller.signal]),
+    });
+    if (!res.ok) throw new Error(`whisper-server HTTP ${res.status}`);
+    const body = parseWhisperJson(await res.text());
+    // Very unsure output is the model guessing words into noise, not speech.
+    const text = body.avgLogprob !== undefined && body.avgLogprob < MIN_AVG_LOGPROB ? "" : cleanTranscript(body.text);
+    const code = body.language ? NAME_TO_CODE.get(body.language.toLowerCase()) : undefined;
+    let lang = code ? whisperCodeToBcp47(code) : null;
+    if (lang === "zh") lang = chineseScriptTag(text);
+    return { text, lang };
   }
 }
 

@@ -24,7 +24,12 @@ Two provider setups ship:
 - **Local models (real recognition and translation).**
   - Whisper (whisper.cpp, on the Mac's GPU) recognizes about 100 spoken languages with
     auto-detect.
-  - NLLB-200 translates into 200 caption languages.
+  - Opus-MT translates the pairs where it tested as good as or better than NLLB (English with
+    Arabic, French, Spanish and German, and Chinese to English), 3 to 8x faster. Pairs between
+    those go through English.
+  - NLLB-200 covers the remaining caption languages (200 in all), working from Opus-MT's English
+    where it can.
+  - Both translate one sentence at a time: given several at once they tend to drop some.
   - Everything runs on the server machine, needs no account or key, and no audio or text leaves
     it.
 - **The echo provider** is a test double that returns fixed sentences in 17 languages. The
@@ -64,7 +69,8 @@ cmake --build .tools/whisper.cpp/build -j 8 --target whisper-server
 curl -fL -o models/ggml-small-q5_1.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin
 shasum -a 256 models/ggml-small-q5_1.bin   # compare with the hash shown on the Hugging Face file page
 
-# 3. Download NLLB-200 (about 880 MB) and run a timing check
+# 3. Download NLLB-200 (about 880 MB) and the common Opus-MT pairs (about 100 MB each), and run a
+#    timing check. Other Opus-MT pairs download the first time they are used.
 pnpm --filter @lt/server setup-local-models
 ```
 
@@ -73,7 +79,7 @@ pnpm --filter @lt/server setup-local-models
 ```sh
 .tools/whisper.cpp/build/bin/whisper-server -m models/ggml-small-q5_1.bin \
   --host 127.0.0.1 --port 8178 -l auto -t 4 --suppress-nst --no-language-probabilities
-# in .env: ROUTE_PRIORITY=whisper+nllb
+# in .env: ROUTE_PRIORITY=whisper+opus,whisper+nllb
 pnpm dev
 ```
 
@@ -94,9 +100,22 @@ Measured on an Apple M1 with 8 GB of memory, using `pnpm make-samples` clips str
 | Spanish | es | about 1.5 to 2 s | 1.6 to 2.4 s | 5.3 to 6.3 s | Good |
 | German | de | about 1.5 to 2 s | 1.9 to 2.9 s | 5.2 to 9.6 s | Good |
 
+- **Hindi (2026-11-22):** the small model mishears Hindi badly ("तक्नी की सम्यलन" for
+  "तकनीकी सम्मेलन") and its retries made finals take 17 to 19 s. With large-v3-turbo running as a
+  second whisper-server for South Asian finals (`WHISPER_FINAL_URL`, started on :8179 by
+  `scripts/start-local.sh` when `models/ggml-large-v3-turbo-q5_0.bin` exists;
+  `WHISPER_FINAL_LANGUAGES=all` sends every language to it), the Hindi sample is recognized
+  correctly and its final arrives in about 5 to 6 s. Other languages stay on the small model at
+  2 to 4 s. Opus-MT's Hindi models were far worse than NLLB, so Hindi translates with NLLB.
 - **Language switch:** a mid-talk switch (Arabic, then English, then Japanese) is detected per
   utterance.
 - **Any-to-any:** Japanese to Assamese and English to Arabic both translate well.
+- **With Opus-MT (2026-11-21):** the "Translation arrives" column above is NLLB only. With
+  `whisper+opus,whisper+nllb`, translations into English arrive 2 to 4 s after speech (Arabic,
+  Spanish, German), Arabic to French through English in about 3.5 s, and NLLB-only targets such
+  as Traditional Chinese in about 6 to 7 s. NLLB alone had dropped whole clauses from multi-sentence
+  captions (Arabic "Welcome everyone, today we'll talk about renewable energy in the region" came
+  out as "Welcome to the region."); both translators now work sentence by sentence.
 
 **Against the 2 s target:** the original-language captions are close to it on this machine.
 Translations are not, because NLLB runs on the CPU at about 4 to 6 s per sentence.
@@ -123,8 +142,10 @@ On a faster Mac (M2 Pro or later) or a GPU server, use
 ### Licenses
 
 - Whisper and whisper.cpp are MIT.
-- **NLLB-200 weights are CC-BY-NC-4.0: non-commercial use only.** For commercial use, swap the
-  translator for a commercial one behind the same `Translator` interface.
+- Opus-MT models (Helsinki-NLP) are CC-BY-4.0: commercial use is allowed with attribution.
+- **NLLB-200 weights are CC-BY-NC-4.0: non-commercial use only.** For commercial use, drop
+  `whisper+nllb` from `ROUTE_PRIORITY` (captions are then limited to the Opus-MT languages) or
+  add a commercial translator behind the same `Translator` interface.
 
 ## How it works
 
@@ -569,7 +590,41 @@ CSP is what gets tested.
 
 ## Deployment
 
-**Single VPS.** Point a DNS name at the server, then set these in `.env`:
+**Coolify, with the real models (recommended).** `docker-compose.coolify.yml` runs the whole app
+on one server's CPU: whisper.cpp for recognition, Opus-MT and NLLB for translation, a small Caddy
+router that keeps `/api` and `/ws` on the same origin, and Coolify's proxy for HTTPS.
+
+The server needs at least 8 GB RAM and 4 vCPU (dedicated vCPU if you can). A CPU is several times
+slower than the Mac's GPU, so captions trail the speaker by more than they do locally, and a 4 vCPU
+machine handles about 2 or 3 talks at once.
+
+1. In Coolify: **New resource > Public repository**, this repository, build pack **Docker Compose**,
+   compose file `/docker-compose.coolify.yml`.
+2. Give the `router` service your domain (for example `https://live.example.com`) and point the
+   domain's DNS at the server.
+3. Create the access code hash on the server rather than on a laptop. In Coolify's terminal for the
+   server, after the first build:
+
+   ```sh
+   docker run --rm -it --entrypoint node "$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -m1 server)" dist/hash-code.mjs
+   ```
+
+   It asks for the code without echoing it and prints `ACCESS_CODE_HASH=...`.
+4. Under **Environment Variables**, set:
+   - `PUBLIC_ORIGIN` to the domain from step 2, with `https://`
+   - `ACCESS_CODE_HASH` to the value from step 3
+
+   Coolify generates and keeps `SERVICE_BASE64_64_TOKENSECRET` (the token key) itself.
+5. Deploy. On the first start the server downloads the translation models (about 1.5 GB) into the
+   `models` volume, so the first translations take a few minutes; later starts load them from the
+   volume in seconds.
+
+Optional settings: `MAX_CONCURRENT_SESSIONS` (3), `DAILY_AUDIO_MINUTES_BUDGET` (600),
+`WHISPER_THREADS` (4), `WHISPER_PARTIAL_INTERVAL_MS` (2500), `WHISPER_TIMEOUT_MS` (90000).
+The whisper image builds for the CPU of the machine that builds it; that is right when Coolify
+builds on the server itself.
+
+**Single VPS with the echo test provider.** Point a DNS name at the server, then set these in `.env`:
 
 - `SITE_ADDRESS=live.example.com`
 - `DOCKER_ALLOWED_ORIGINS=https://live.example.com`
@@ -593,8 +648,10 @@ in front of the server, and make sure the balancer allows long-lived WebSockets.
 Rate limits, token replay protection and the daily budget are in memory. That's fine for one
 server instance; more than one needs those stores moved to Redis behind the existing interfaces.
 
-The images run the echo routes by default (`DOCKER_ROUTE_PRIORITY`). The local models need the
-host GPU, which Docker on macOS cannot use, so run those natively.
+`docker-compose.yml` runs the echo routes by default (`DOCKER_ROUTE_PRIORITY`); use
+`docker-compose.coolify.yml` above for the real models. On a Mac, run the models natively instead
+(`./scripts/start-local.sh`): Docker on macOS cannot use the GPU, and Docker Desktop's default
+4 GB of memory is not enough for the translators.
 
 **Testing on a phone with the local models.** Run `pnpm dev` and `whisper-server` natively, and
 put Caddy in front of them with HTTPS on port 8443:
@@ -641,7 +698,13 @@ The code already has seams for these:
 - **Local-model speed.** On an M1 with 8 GB, translations arrive about 5 to 15 s after speech,
   well above the 2 s target. Hindi recognition with the small Whisper model is poor. Chinese
   comes out in Traditional characters, and is labelled as such.
+- **CPU servers.** Whisper on a CPU is several times slower than on Apple's GPU, so a hosted copy
+  (`docker-compose.coolify.yml`) trails the speaker further. The deployed stack was only tested in
+  Docker on an 8 GB M1, which was swapping: there, captions arrived 45 to 75 s late. Expect much
+  better on a dedicated 4 vCPU / 8 GB server, but measure it before relying on it.
 - **NLLB license.** The NLLB-200 weights are non-commercial only.
+- **NLLB quality.** Languages that only NLLB writes (Chinese, Japanese, Urdu, Turkish and
+  others) are weaker than the Opus-MT ones, especially for short greetings.
 - **Echo provider.** Its sentences are fixed test strings that I wrote and native speakers haven't
   reviewed. Its extra caption languages are visibly fake (`[fr-FR] ...`).
 - **Testing gaps.**

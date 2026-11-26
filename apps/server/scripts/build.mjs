@@ -8,8 +8,10 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 await build({
   absWorkingDir: root,
-  entryPoints: ["src/index.ts"],
-  outfile: "dist/index.mjs",
+  // hash-code.mjs lets a deployed image print an ACCESS_CODE_HASH: node dist/hash-code.mjs
+  entryPoints: { index: "src/index.ts", "hash-code": "scripts/hash-access-code.ts" },
+  outdir: "dist",
+  outExtension: { ".js": ".mjs" },
   bundle: true,
   platform: "node",
   format: "esm",

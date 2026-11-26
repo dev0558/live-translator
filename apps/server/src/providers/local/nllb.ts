@@ -1,6 +1,7 @@
 import { bestMatch, canonicalizeTag, scriptOf } from "@lt/shared/bcp47";
 import type { TranslateRequest, Translator, TranslatorCapabilities } from "@lt/shared/interfaces";
 import floresCodes from "./nllb-languages.json";
+import { joinSentences, splitSentences } from "./sentences";
 
 /**
  * NLLB-200 machine translation, run locally with transformers.js (ONNX Runtime, CPU).
@@ -45,6 +46,13 @@ export interface NllbOptions {
   cacheDir: string;
   /** Quantization: "q8" is about 4x smaller and faster than fp32 with little quality loss. */
   dtype: "q8" | "fp32" | "fp16" | "q4";
+  /**
+   * Optional translator into English, tried first for non-English speech (Opus-MT). Its English
+   * comes back punctuated even when the recognizer wrote none, so NLLB can then work sentence by
+   * sentence from English, its strongest direction. Without punctuation (Whisper's Arabic, for
+   * example) NLLB gets one long "sentence" and drops parts of it.
+   */
+  toEnglish?: Translator;
   log?: (msg: string) => void;
 }
 
@@ -69,16 +77,32 @@ export class NllbTranslator implements Translator {
     const tgt = bcp47ToFlores(req.to);
     if (!tgt) throw new Error(`NLLB does not support ${req.to}`);
     // Unknown source: NLLB needs one; English is the most common fallback in talks.
-    const src = (req.from && bcp47ToFlores(req.from)) ?? "eng_Latn";
+    let src = (req.from && bcp47ToFlores(req.from)) ?? "eng_Latn";
     if (src === tgt) return req.text;
 
+    let text = req.text;
+    if (this.opts.toEnglish && req.from && src !== "eng_Latn" && tgt !== "eng_Latn") {
+      try {
+        text = await this.opts.toEnglish.translate({ text, from: req.from, to: "en", ...(req.signal ? { signal: req.signal } : {}) });
+        src = "eng_Latn";
+      } catch {
+        req.signal?.throwIfAborted(); // no English model for this language: translate directly
+      }
+    }
+
+    const sentences = splitSentences(text);
     const run = async () => {
-      req.signal?.throwIfAborted();
       const pipe = await this.load();
-      const maxTokens = Math.min(400, Math.max(32, Math.ceil(req.text.length * 1.5)));
-      const out = await pipe(req.text, { src_lang: src, tgt_lang: tgt, max_new_tokens: maxTokens });
-      const first = Array.isArray(out) ? out[0] : out;
-      return (first?.translation_text ?? "").trim();
+      const parts: string[] = [];
+      for (const sentence of sentences) {
+        req.signal?.throwIfAborted();
+        const maxTokens = Math.min(400, Math.max(32, Math.ceil(sentence.length * 1.5)));
+        const out = await pipe(sentence, { src_lang: src, tgt_lang: tgt, max_new_tokens: maxTokens });
+        const first = Array.isArray(out) ? out[0] : out;
+        const translated = (first?.translation_text ?? "").trim();
+        if (translated) parts.push(translated);
+      }
+      return joinSentences(parts, req.to);
     };
     const result = this.queue.then(run, run);
     this.queue = result.catch(() => undefined);

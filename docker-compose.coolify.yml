@@ -1,0 +1,95 @@
+# Production stack for Coolify (or any host whose proxy terminates TLS), with the real local
+# models on the CPU. In Coolify: New resource > Public repository > Build pack "Docker Compose",
+# compose file /docker-compose.coolify.yml, then give the "router" service your domain.
+# See README, "Deployment".
+#
+# Required environment variables (Coolify shows them in the Environment Variables tab):
+#   PUBLIC_ORIGIN      https://live.example.com   (the domain given to "router")
+#   ACCESS_CODE_HASH   output of the hash-code script (README, "Deployment")
+# TOKEN_SECRET comes from SERVICE_BASE64_64_TOKENSECRET, which Coolify generates and keeps.
+# Outside Coolify, set SERVICE_BASE64_64_TOKENSECRET yourself (openssl rand -base64 48).
+name: live-translator
+
+services:
+  router:
+    build:
+      context: .
+      dockerfile: docker/router.Dockerfile
+    restart: unless-stopped
+    expose:
+      - "80"
+    depends_on:
+      - web
+      - server
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    restart: unless-stopped
+    expose:
+      - "3000"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/apps/web/.next/cache
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  server:
+    build:
+      context: .
+      dockerfile: docker/server.Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "8080"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Platform proxy (Traefik) + router (Caddy).
+      TRUST_PROXY_HOPS: "2"
+      COOKIE_SECURE: "true"
+      ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN to the site's https:// address}
+      ACCESS_CODE_HASH: ${ACCESS_CODE_HASH:?Set ACCESS_CODE_HASH (README, Deployment)}
+      TOKEN_SECRET: ${SERVICE_BASE64_64_TOKENSECRET}
+      ROUTE_PRIORITY: ${ROUTE_PRIORITY:-whisper+opus,whisper+nllb}
+      WHISPER_URL: http://whisper:8178
+      # Whisper on a CPU is several times slower than on the Mac's GPU: fewer partials, longer timeout.
+      WHISPER_PARTIAL_INTERVAL_MS: ${WHISPER_PARTIAL_INTERVAL_MS:-2500}
+      WHISPER_TIMEOUT_MS: ${WHISPER_TIMEOUT_MS:-90000}
+      LOCAL_MODELS_DIR: /models
+      NLLB_DTYPE: q8
+      TRANSLATE_TIMEOUT_MS: ${TRANSLATE_TIMEOUT_MS:-30000}
+      # CPU-bound: a 4 vCPU server handles about 2-3 talks at once.
+      MAX_CONCURRENT_SESSIONS: ${MAX_CONCURRENT_SESSIONS:-3}
+      MAX_CONCURRENT_SESSIONS_PER_IP: ${MAX_CONCURRENT_SESSIONS_PER_IP:-2}
+      DAILY_AUDIO_MINUTES_BUDGET: ${DAILY_AUDIO_MINUTES_BUDGET:-600}
+    volumes:
+      - models:/models
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      - whisper
+
+  whisper:
+    build:
+      context: .
+      dockerfile: docker/whisper.Dockerfile
+    restart: unless-stopped
+    environment:
+      WHISPER_THREADS: ${WHISPER_THREADS:-4}
+    expose:
+      - "8178"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+volumes:
+  models:

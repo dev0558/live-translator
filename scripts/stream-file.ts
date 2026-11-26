@@ -183,6 +183,10 @@ function onMessage(msg: ServerMessage) {
       console.log(`  latency ${lat === null ? "-" : `${Math.round(lat)} ms`}`);
       break;
     }
+    case "lang-mismatch":
+      clearPartial();
+      console.log(`-- language mismatch: chosen ${msg.chosen}, heard ${msg.heard}`);
+      break;
     case "error":
       clearPartial();
       console.error(`error: ${msg.code}: ${msg.message}${msg.fatal ? " (fatal)" : ""}`);

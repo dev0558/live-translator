@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { closeDisplay, openDisplay } from "./_display";
 
 const cspViolations: string[] = [];
 
@@ -73,27 +74,32 @@ test("labels the detected language and switches direction when the speaker chang
     els.map((e) => e.getAttribute("lang")),
   );
   expect(new Set(langs).size).toBeGreaterThan(1);
-  await expect(page.locator("article > p.uppercase").first()).toBeVisible();
-  await expect(page.getByText("Speaker language:")).toBeVisible();
+  await expect(page.locator("article > p[data-lang-label]").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Speaker, detected/ })).toBeVisible();
   await stop(page);
 });
 
 test("view modes and text size persist across reloads", async ({ page }) => {
   await listen(page, "source=ar-AE&target=en-US");
+  await openDisplay(page);
   await page.getByRole("radio", { name: "Original" }).click();
   await expect(page.locator('article p[lang="en-US"]')).toHaveCount(0);
   await page.getByRole("radio", { name: "Translation" }).click();
   await expect(page.locator('article p[lang="ar-AE"]')).toHaveCount(0);
   await page.getByRole("button", { name: "Larger text" }).click();
+  await closeDisplay(page);
   await stop(page);
 
   await page.reload();
+  await openDisplay(page);
   await expect(page.getByRole("radio", { name: "Translation" })).toHaveAttribute("aria-checked", "true");
 });
 
 test("holding scroll stops following and offers a jump back to live", async ({ page }) => {
   await listen(page, "source=de-DE&target=en-US");
-  await page.getByRole("button", { name: "Hold" }).click();
+  await openDisplay(page);
+  await page.getByRole("switch", { name: /^Hold captions/ }).click();
+  await closeDisplay(page);
   await expect(page.getByRole("button", { name: /Jump to live/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Jump to live \(\d+ new\)/ })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: /Jump to live/ }).click();

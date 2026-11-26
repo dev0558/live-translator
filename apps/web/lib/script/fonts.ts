@@ -85,10 +85,12 @@ export function fontFor(script: string, lang: string | null): ScriptFont {
   const byLang = lang ? LANGUAGE_PACKAGE[baseLanguage(lang)] : undefined;
   const pkg = (byLang && script === "Arab" ? byLang : undefined) ?? SCRIPT_PACKAGE[script] ?? "noto-sans";
   const family = families[pkg];
-  // Noto Sans covers Latin terms inside non-Latin captions ("Kubernetes" in an Arabic sentence).
+  // Latin captions use the app's reading face (Atkinson Hyperlegible Next, bundled with the app);
+  // Noto Sans covers Cyrillic and Greek, and Latin terms inside non-Latin captions
+  // ("Kubernetes" in an Arabic sentence).
   const stack =
     pkg === "noto-sans"
-      ? `"Noto Sans", system-ui, sans-serif`
+      ? `"Atkinson Hyperlegible Next Variable", "Noto Sans", system-ui, sans-serif`
       : `"${family}", "Noto Sans", system-ui, sans-serif`;
   const lineHeight = pkg === "noto-nastaliq-urdu" ? 2.3 : (LINE_HEIGHT[script] ?? 1.45);
   return { pkg, stack, lineHeight };

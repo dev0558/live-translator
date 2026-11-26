@@ -121,6 +121,8 @@ export const serverMessage = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("partial"), ...segmentFields }),
   z.strictObject({ type: z.literal("final"), ...segmentFields }),
   z.strictObject({ type: z.literal("lang-detected"), lang: languageTag }),
+  /** The chosen speaker language does not match what is being spoken. */
+  z.strictObject({ type: z.literal("lang-mismatch"), chosen: languageTag, heard: languageTag }),
   /** The session switched provider path mid-stream (a provider failed). */
   z.strictObject({
     type: z.literal("route"),

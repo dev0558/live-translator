@@ -30,8 +30,9 @@ import { CaptionSpeaker, type SynthLike } from "@/lib/tts/speaker";
 import { ScreenWakeLock } from "@/lib/wake-lock";
 import { CaptionSocket } from "@/lib/ws/client";
 import { CaptionList } from "./captions/caption-list";
-import { DisplayControls } from "./captions/display-controls";
+import { DisplaySheet, Switch } from "./captions/display-controls";
 import { DebugOverlay, type DebugSnapshot, snapshotStats } from "./debug-overlay";
+import { Tour, type TourStep } from "./guide/tour";
 import { AUTO, LanguagePicker } from "./language-picker";
 import { ReadAloud } from "./read-aloud";
 
@@ -52,6 +53,9 @@ export function LiveSession() {
   const te = useTranslations("errors");
   const tl = useTranslations("languages");
   const tx = useTranslations("export");
+  const tc = useTranslations("captions");
+  const tra = useTranslations("readAloud");
+  const tg = useTranslations("guide");
   const locale = useLocale();
   const router = useRouter();
 
@@ -61,6 +65,8 @@ export function LiveSession() {
   const [notice, setNotice] = useState<string | null>(null);
   const [captions, dispatch] = useReducer(captionsReducer, EMPTY_CAPTIONS);
   const [detected, setDetected] = useState<string | null>(null);
+  /** The chosen speaker language does not match what is being spoken. */
+  const [mismatch, setMismatch] = useState<{ chosen: string; heard: string } | null>(null);
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [langs, setLangs] = useState<LanguagePrefs>(DEFAULT_LANGUAGES);
   const [target, setTarget] = useState("en-US");
@@ -77,6 +83,7 @@ export function LiveSession() {
   const [debugOpen, setDebugOpen] = useState(false);
   const [debug, setDebug] = useState<DebugSnapshot | null>(null);
   const [fileProgress, setFileProgress] = useState<number | null>(null);
+  const [tourRun, setTourRun] = useState(0);
 
   const socketRef = useRef<CaptionSocket | null>(null);
   const sourceRef = useRef<AudioSource | null>(null);
@@ -115,7 +122,7 @@ export function LiveSession() {
       .then(([info, access, capabilities]) => {
         if (cancelled) return;
         if (!access.granted || !hasConsentFor(info.providers.map((p) => p.id))) {
-          router.replace("/");
+          router.replace("/start");
           return;
         }
         const saved = loadLanguages();
@@ -257,7 +264,10 @@ export function LiveSession() {
     setLangs(prefs);
     saveLanguages(prefs);
     setNotice(null);
-    if (next.source !== undefined) setDetected(null);
+    if (next.source !== undefined) {
+      setDetected(null);
+      setMismatch(null);
+    }
     socketRef.current?.reconfigure({ source: newSource, target: newTarget, tts: false });
   };
 
@@ -296,6 +306,9 @@ export function LiveSession() {
       case "lang-detected":
         setDetected(msg.lang);
         break;
+      case "lang-mismatch":
+        setMismatch({ chosen: msg.chosen, heard: msg.heard });
+        break;
       case "usage":
         sessionRef.current.audioSeconds = msg.audioSeconds;
         break;
@@ -324,6 +337,7 @@ export function LiveSession() {
     setNotice(null);
     setRouteNotice(null);
     setDetected(null);
+    setMismatch(null);
     setPhase("starting");
     setFileProgress(kind === "file" ? 0 : null);
     dispatch({ type: "reset" });
@@ -423,78 +437,171 @@ export function LiveSession() {
   }
 
   const active = phase === "live" || phase === "paused" || phase === "reconnecting";
-  const statusColor = phase === "live" ? "bg-ok" : phase === "paused" || phase === "reconnecting" ? "bg-warn" : "bg-muted";
+  const count = finalCount(captions);
+  const tourSteps: TourStep[] = [
+    { target: null, wave: true, text: tg("live.hello") },
+    { target: "[data-guide=languages]", text: tg("live.languages") },
+    { target: "[data-guide=captions]", text: tg("live.captions") },
+    { target: "[data-guide=display]", text: tg("live.display") },
+    { target: "[data-guide=start]", text: tg("live.start") },
+  ];
+  const emptyMessage =
+    source === AUTO
+      ? tc("emptyAuto", { target: languageName(target) })
+      : tc("emptyFixed", {
+          source: languageName(source),
+          target: languageName(target),
+        });
 
   return (
-    <main className="mx-auto flex h-dvh max-w-3xl flex-col">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-3">
-        <span className={`size-3 rounded-full ${statusColor}`} aria-hidden />
-        <span className="font-semibold" role="status">
-          {t(`status.${phase}`)}
-        </span>
-        <button
-          type="button"
-          onClick={() => setDebugOpen((v) => !v)}
-          aria-pressed={debugOpen}
-          className="ms-auto min-h-9 rounded-md border border-border px-3 text-sm"
+    <main className="mx-auto flex h-dvh max-w-5xl flex-col">
+      <header className="flex items-stretch gap-2 px-3 pt-3 pb-1 sm:px-5 sm:pt-4">
+        <div
+          data-guide="languages"
+          className="flex min-w-0 flex-1 items-stretch rounded-2xl border border-border bg-surface p-0.5"
         >
-          {t("debug")}
-        </button>
+          <LanguagePicker
+            label={source === AUTO && detected ? t("detectedLabel") : tl("speaker")}
+            title={tl("chooseSpeaker")}
+            value={source}
+            options={sourceOptions}
+            recent={langs.recentSources}
+            allowAuto={caps?.autoDetect ?? false}
+            displayName={source === AUTO && detected ? languageName(detected) : undefined}
+            onChange={(tag) => changeLanguages({ source: tag })}
+          />
+          <span aria-hidden className="flex items-center px-0.5 text-muted rtl:-scale-x-100">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </span>
+          <LanguagePicker
+            label={tl("captions")}
+            title={tl("chooseCaptions")}
+            value={target}
+            options={targetOptions}
+            recent={langs.recentTargets}
+            onChange={(tag) => changeLanguages({ target: tag })}
+          />
+        </div>
+
+        <DisplaySheet prefs={display} onChange={changeDisplay} held={held} onHeldChange={setHeld}>
+          <ReadAloud
+            supported={ttsSupported}
+            voiceName={voice?.name ?? null}
+            languageName={languageName(target)}
+            on={ttsOn}
+            onToggle={toggleReadAloud}
+          />
+          {count > 0 && !active && (
+            <TranscriptButtons
+              onExport={exportTranscript}
+              label={t("transcript")}
+              note={tx("note")}
+              txt={tx("txt")}
+              md={tx("md")}
+            />
+          )}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={debugOpen}
+            onClick={() => setDebugOpen((v) => !v)}
+            className="flex min-h-12 items-center justify-between gap-4 text-start"
+          >
+            <span className="font-semibold">{t("connection")}</span>
+            <Switch on={debugOpen} />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.closest("dialog")?.close();
+              setTourRun((n) => n + 1);
+            }}
+            className="min-h-11 self-start text-fg underline decoration-border underline-offset-4"
+          >
+            {tg("replay")}
+          </button>
+        </DisplaySheet>
       </header>
 
-      <div className="flex gap-2 border-b border-border px-4 py-2">
-        <LanguagePicker
-          label={tl("speaker")}
-          title={tl("chooseSpeaker")}
-          value={source}
-          options={sourceOptions}
-          recent={langs.recentSources}
-          allowAuto={caps?.autoDetect ?? false}
-          onChange={(tag) => changeLanguages({ source: tag })}
-        />
-        <LanguagePicker
-          label={tl("captions")}
-          title={tl("chooseCaptions")}
-          value={target}
-          options={targetOptions}
-          recent={langs.recentTargets}
-          onChange={(tag) => changeLanguages({ target: tag })}
-        />
-      </div>
-
-      <p className="min-h-8 px-4 pt-2 text-sm text-muted">
-        {detected ? (
-          <>
-            {t("detected", { language: "" })}
-            <bdi className="rounded-md bg-surface-2 px-2 py-0.5 font-semibold text-fg">{languageName(detected)}</bdi>
-          </>
-        ) : active ? (
-          t("detecting")
-        ) : null}
-      </p>
-
       {error && (
-        <div role="alert" className="mx-4 mb-2 rounded-lg border border-danger/50 bg-danger/10 p-3 text-danger">
+        <div
+          role="alert"
+          className="mx-3 mt-2 rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-danger sm:mx-5"
+        >
           {te(error)}{" "}
           {(error === "unauthorized" || error === "no-grant") && (
-            <Link href="/" className="underline">
+            <Link href="/start" className="underline underline-offset-4">
               {t("backHome")}
             </Link>
           )}
         </div>
       )}
       {routeNotice && !error && (
-        <div role="status" className="mx-4 mb-2 rounded-lg border border-warn/50 bg-warn/10 p-3 text-warn">
+        <div
+          role="status"
+          className="mx-3 mt-2 rounded-2xl border border-accent/40 bg-accent/10 px-4 py-3 text-accent sm:mx-5"
+        >
           {t("routeFallback", { providers: routeNotice })}
         </div>
       )}
+      {ttsOn && sourceKind === "microphone" && (active || phase === "starting") && (
+        <p className="mx-3 mt-2 rounded-2xl border border-accent/40 bg-accent/10 px-4 py-3 text-accent sm:mx-5">
+          {tra("earphones")}
+        </p>
+      )}
+      {mismatch && !error && (
+        <div
+          role="alert"
+          className="mx-3 mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-accent/40 bg-accent/10 px-4 py-3 text-accent sm:mx-5"
+        >
+          <p className="basis-full">
+            {t("mismatch", { heard: languageName(mismatch.heard), chosen: languageName(mismatch.chosen) })}
+          </p>
+          {(() => {
+            const heard = reconcile(mismatch.heard, caps?.sources ?? []);
+            return heard ? (
+              <button
+                type="button"
+                onClick={() => changeLanguages({ source: heard })}
+                className="min-h-11 rounded-xl bg-accent px-3.5 font-semibold text-bg"
+              >
+                {t("mismatchSwitch", { heard: languageName(heard) })}
+              </button>
+            ) : null;
+          })()}
+          {caps?.autoDetect && (
+            <button
+              type="button"
+              onClick={() => changeLanguages({ source: AUTO })}
+              className="min-h-11 rounded-xl border border-accent/50 px-3.5 font-semibold"
+            >
+              {t("mismatchAuto")}
+            </button>
+          )}
+          <button type="button" onClick={() => setMismatch(null)} className="min-h-11 px-2 underline underline-offset-4">
+            {t("mismatchKeep", { chosen: languageName(mismatch.chosen) })}
+          </button>
+        </div>
+      )}
       {notice && !error && (
-        <div role="status" className="mx-4 mb-2 rounded-lg border border-warn/50 bg-warn/10 p-3 text-warn">
+        <div
+          role="status"
+          className="mx-3 mt-2 rounded-2xl border border-accent/40 bg-accent/10 px-4 py-3 text-accent sm:mx-5"
+        >
           {te(errorKey(notice))}
         </div>
       )}
-
-      <DisplayControls prefs={display} onChange={changeDisplay} held={held} onHeldChange={setHeld} />
 
       <CaptionList
         captions={captions}
@@ -503,6 +610,7 @@ export function LiveSession() {
         held={held}
         onHeldChange={setHeld}
         languageName={languageName}
+        emptyMessage={emptyMessage}
       />
 
       {/* Finished captions only; partials would flood a screen reader. */}
@@ -512,89 +620,198 @@ export function LiveSession() {
 
       {debugOpen && debug && <DebugOverlay data={debug} onClose={() => setDebugOpen(false)} />}
 
-      <footer className="flex flex-col gap-3 border-t border-border p-4">
-        <div className="h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden>
+      <footer className="relative flex flex-col gap-3 border-t border-border px-3 pt-3 pb-3 sm:px-5 sm:pb-5">
+        {fileProgress !== null && active && (
           <div
-            className={`h-full transition-[width] duration-75 ${levelDb > -12 ? "bg-warn" : "bg-ok"}`}
-            style={{ width: `${Math.max(0, Math.min(100, ((levelDb + 60) / 60) * 100))}%` }}
-          />
-        </div>
-
-        <ReadAloud
-          supported={ttsSupported}
-          voiceName={voice?.name ?? null}
-          languageName={languageName(target)}
-          on={ttsOn}
-          usingMicrophone={sourceKind === "microphone" && (active || phase === "starting")}
-          onToggle={toggleReadAloud}
-        />
-
+            role="progressbar"
+            aria-label={t("fileProgress", {
+              percent: Math.round(fileProgress * 100),
+            })}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(fileProgress * 100)}
+            className="absolute inset-x-0 -top-px h-0.5"
+          >
+            <div className="h-full bg-accent" style={{ width: `${fileProgress * 100}%` }} />
+          </div>
+        )}
         {active || phase === "starting" ? (
-          <div className="flex gap-3">
+          <div className="flex items-stretch gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl bg-surface px-4">
+              <Tally phase={phase} />
+              <span className="min-w-0 truncate font-semibold" role="status">
+                {t(`status.${phase}`)}
+              </span>
+              <LevelBars db={phase === "live" ? levelDb : -100} label={t("level")} />
+            </div>
             <button
               type="button"
               onClick={togglePause}
               disabled={phase !== "live" && phase !== "paused"}
-              className="min-h-14 flex-1 rounded-xl border border-border bg-surface px-6 text-lg font-semibold disabled:opacity-50"
+              className="min-h-14 rounded-2xl border border-border px-5 text-lg font-semibold disabled:opacity-40"
             >
               {phase === "paused" ? t("resume") : t("pause")}
             </button>
             <button
               type="button"
               onClick={stop}
-              className="min-h-14 flex-1 rounded-xl bg-danger px-6 text-lg font-semibold text-bg"
+              className="min-h-14 rounded-2xl bg-danger px-5 text-lg font-semibold text-bg"
             >
               {t("stop")}
             </button>
           </div>
         ) : (
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={() => void start("microphone")}
-              className="min-h-14 flex-[2] rounded-xl bg-fg px-6 text-lg font-semibold text-bg"
-            >
-              {phase === "ended" ? t("newSession") : t("start")}
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="min-h-14 flex-1 rounded-xl border border-border bg-surface px-6 font-semibold"
-            >
-              {t("startFile")}
-            </button>
-            <input ref={fileInputRef} type="file" accept="audio/*" className="hidden" onChange={onFile} />
-          </div>
-        )}
-
-        {fileProgress !== null && active && (
-          <p className="text-sm text-muted">{t("fileProgress", { percent: Math.round(fileProgress * 100) })}</p>
-        )}
-        {phase === "idle" && <p className="text-sm text-muted">{t("fileHint")}</p>}
-
-        {(phase === "ended" || phase === "idle") && finalCount(captions) > 0 && (
-          <div className="flex flex-col gap-2">
-            <div className="flex gap-3">
+          <>
+            {phase === "ended" ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <p className="me-auto text-muted">
+                  <span role="status" className="font-semibold text-fg">
+                    {t("status.ended")}
+                  </span>{" "}
+                  {count > 0 && t("endedCount", { count })}
+                </p>
+                {count > 0 && (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => exportTranscript("txt")}
+                      className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold"
+                    >
+                      {tx("txt")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportTranscript("md")}
+                      className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold"
+                    >
+                      {tx("md")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <span role="status" className="sr-only">
+                {t(`status.${phase}`)}
+              </span>
+            )}
+            <div className="flex items-stretch gap-2">
               <button
                 type="button"
-                onClick={() => exportTranscript("txt")}
-                className="min-h-12 flex-1 rounded-xl border border-border bg-surface px-4 font-semibold"
+                onClick={() => void start("microphone")}
+                data-guide="start"
+                className="flex min-h-14 flex-1 items-center justify-center gap-3 rounded-2xl bg-fg px-6 text-lg font-semibold text-bg"
               >
-                {tx("txt")}
+                <MicIcon />
+                {phase === "ended" ? t("newSession") : t("start")}
               </button>
               <button
                 type="button"
-                onClick={() => exportTranscript("md")}
-                className="min-h-12 flex-1 rounded-xl border border-border bg-surface px-4 font-semibold"
+                onClick={() => fileInputRef.current?.click()}
+                title={t("fileHint")}
+                className="min-h-14 rounded-2xl border border-border px-4 font-semibold"
               >
-                {tx("md")}
+                {t("startFile")}
               </button>
+              <input ref={fileInputRef} type="file" accept="audio/*" className="hidden" onChange={onFile} />
             </div>
-            <p className="text-xs text-muted">{tx("note")}</p>
-          </div>
+          </>
         )}
       </footer>
 
+      <Tour name="live" steps={tourSteps} autoStart={phase === "idle"} runToken={tourRun} />
     </main>
+  );
+}
+
+/** The on-air light: steady amber while live, pulsing while connecting or reconnecting, hollow when paused. */
+function Tally({ phase }: { phase: Phase }) {
+  const cls =
+    phase === "live"
+      ? "bg-accent shadow-[0_0_12px_2px_rgb(255_178_62/0.55)]"
+      : phase === "paused"
+        ? "border-2 border-muted"
+        : "bg-accent animate-tally";
+  return <span aria-hidden className={`size-3 shrink-0 rounded-full ${cls}`} />;
+}
+
+const BAR_STEPS = [-54, -42, -30, -20, -12];
+
+/** Five-step input meter. The top step lights red when the input is close to clipping. */
+function LevelBars({ db, label }: { db: number; label: string }) {
+  const clipping = db > -12;
+  return (
+    <span
+      role="meter"
+      aria-label={label}
+      aria-valuemin={-60}
+      aria-valuemax={0}
+      aria-valuenow={Math.round(Math.max(-60, db))}
+      className="ms-auto flex h-5 shrink-0 items-end gap-[3px]"
+    >
+      {BAR_STEPS.map((step, i) => (
+        <span
+          key={step}
+          className={`w-[4px] rounded-full transition-colors duration-75 ${
+            db > step ? (clipping ? "bg-danger" : "bg-fg") : "bg-surface-2"
+          }`}
+          style={{ height: `${40 + i * 15}%` }}
+        />
+      ))}
+    </span>
+  );
+}
+
+function TranscriptButtons({
+  onExport,
+  label,
+  note,
+  txt,
+  md,
+}: {
+  onExport: (ext: "txt" | "md") => void;
+  label: string;
+  note: string;
+  txt: string;
+  md: string;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="font-semibold">{label}</span>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => onExport("txt")}
+          className="min-h-11 flex-1 rounded-xl bg-surface-2 px-3 font-semibold"
+        >
+          {txt}
+        </button>
+        <button
+          type="button"
+          onClick={() => onExport("md")}
+          className="min-h-11 flex-1 rounded-xl bg-surface-2 px-3 font-semibold"
+        >
+          {md}
+        </button>
+      </div>
+      <p className="text-sm text-muted">{note}</p>
+    </div>
+  );
+}
+
+function MicIcon() {
+  return (
+    <svg
+      aria-hidden
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    >
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+    </svg>
   );
 }

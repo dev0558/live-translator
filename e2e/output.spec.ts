@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { closeDisplay, openDisplay } from "./_display";
 
 const cspViolations: string[] = [];
 test.beforeEach(async ({ page }) => {
@@ -60,11 +61,13 @@ async function startAndWaitForFinals(page: Page, count: number) {
 test("reads final translations aloud with an on-device voice, never partials", async ({ page }) => {
   await fakeSpeech(page);
   await page.goto("/live?source=ar-AE&target=en-US");
+  await openDisplay(page);
   const toggle = page.getByRole("switch", { name: /Read translations aloud/ });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(page.getByText("On-device voice: Test English")).toBeVisible();
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await closeDisplay(page);
 
   await startAndWaitForFinals(page, 2);
   await expect(page.getByText("Use earphones")).toBeVisible();
@@ -86,6 +89,7 @@ test("reads final translations aloud with an on-device voice, never partials", a
 test("explains when there is no on-device voice for the caption language", async ({ page }) => {
   await fakeSpeech(page);
   await page.goto("/live?target=th-TH");
+  await openDisplay(page);
   await expect(page.getByText(/no on-device voice for Thai/)).toBeVisible();
   await expect(page.getByRole("switch", { name: /Read translations aloud/ })).toHaveCount(0);
 });

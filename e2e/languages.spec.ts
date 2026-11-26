@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { closeDisplay, openDisplay } from "./_display";
 
 const cspViolations: string[] = [];
 test.beforeEach(async ({ page }) => {
@@ -84,7 +85,9 @@ test("routes targets only a separate translator offers through the split path", 
   await pick(page, captionsIn(page), "french", /^French/);
   await startAndWaitForFinal(page);
   await expect(page.locator('article p[lang="fr-FR"]').first()).toContainText("[fr-FR]");
-  await page.getByRole("button", { name: "Debug" }).click();
+  await openDisplay(page);
+  await page.getByRole("switch", { name: "Connection details" }).click();
+  await closeDisplay(page);
   await expect(page.getByText("split: echo-stt + echo-translator")).toBeVisible();
   await page.getByRole("button", { name: "Stop" }).click();
 });

@@ -18,11 +18,13 @@ setup("accept the notice and redeem the access code", async ({ page }) => {
   const code = process.env.LT_ACCESS_CODE;
   expect(code, "set LT_ACCESS_CODE").toBeTruthy();
 
-  await page.goto("/");
+  // The guided tours are covered by their own test; mark them seen so they do not cover controls.
+  await page.addInitScript(() => localStorage.setItem("lt.guide", JSON.stringify({ entry: true, live: true })));
+  await page.goto("/start");
   await expect(page.getByText("Echo test provider (runs on this server)")).toBeVisible();
   await page.getByLabel("I understand that audio is sent to the services listed above.").check();
   await page.getByLabel("Access code").fill(code as string);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Launch translator" }).click();
   await page.waitForURL("**/live");
 
   await mkdir("e2e/.auth", { recursive: true });

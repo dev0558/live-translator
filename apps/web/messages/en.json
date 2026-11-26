@@ -15,7 +15,7 @@
     "agree": "I understand that audio is sent to the services listed above.",
     "accessCode": "Access code",
     "accessCodeHint": "Ask the person who shared this app with you.",
-    "continue": "Continue",
+    "continue": "Launch translator",
     "working": "Checking...",
     "audioCheck": "Test your microphone first",
     "loading": "Loading...",
@@ -39,10 +39,21 @@
     "detected": "Speaker language: {language}",
     "detecting": "Detecting speaker language...",
     "fileProgress": "File {percent}%",
-    "newSession": "Start a new session",
+    "newSession": "New session",
     "debug": "Debug",
     "backHome": "Back to start",
-    "routeFallback": "The speech service had a problem, so captions switched to a backup route ({providers})."
+    "routeFallback": "The speech service had a problem, so captions switched to a backup route ({providers}).",
+    "mismatch": "This sounds like {heard}, but the speaker is set to {chosen}. Captions will be wrong until that matches.",
+    "mismatchSwitch": "Switch to {heard}",
+    "mismatchAuto": "Auto-detect",
+    "mismatchKeep": "Keep {chosen}",
+    "display": "Display",
+    "done": "Done",
+    "level": "Microphone level",
+    "detectedLabel": "Speaker, detected",
+    "transcript": "Transcript",
+    "endedCount": "{count, plural, one {# caption} other {# captions}} on this device.",
+    "connection": "Connection details"
   },
   "debug": {
     "title": "Debug",
@@ -138,10 +149,13 @@
     "larger": "Larger text",
     "smallerShort": "A-",
     "largerShort": "A+",
-    "hold": "Hold",
+    "hold": "Hold captions",
     "holding": "Held",
     "jumpToLive": "Jump to live",
-    "jumpWithCount": "Jump to live ({count, plural, one {# new} other {# new}})"
+    "jumpWithCount": "Jump to live ({count, plural, one {# new} other {# new}})",
+    "emptyAuto": "Speech in any language will appear here in {target}.",
+    "emptyFixed": "{source} speech will appear here in {target}.",
+    "holdHint": "Stops scrolling so you can read back. Scrolling up does the same."
   },
   "languages": {
     "speaker": "Speaker",
@@ -173,5 +187,184 @@
     "captions": "Captions in",
     "count": "Captions",
     "translation": "Translation"
+  },
+  "guide": {
+    "title": "Guide",
+    "replay": "Show me around",
+    "progress": "{n} of {total}",
+    "skip": "Skip",
+    "back": "Back",
+    "next": "Next",
+    "done": "Got it",
+    "madeBy": "Made by <name></name>",
+    "entry": {
+      "hello": "Hi, I'm Bub! When someone gives a talk, I turn what they say into live captions in your language, right on your phone.",
+      "providers": "This box lists every service that hears your audio. Nothing is stored: captions stay on your phone unless you save them.",
+      "access": "Tick the box to say you understand, then enter the access code you were given.",
+      "launch": "Then launch the translator. I'll meet you inside and show you around.",
+      "credits": "Bub and this app were made by {name}. Say hi on LinkedIn or GitHub!"
+    },
+    "live": {
+      "hello": "Here's where the captions happen. Three quick things and you're ready.",
+      "languages": "Choose who's speaking and the language you want to read. Leave Speaker on auto-detect and I'll work it out.",
+      "captions": "Captions appear here. The newest one sits on the amber line; scroll up any time to read back.",
+      "display": "Display changes the text size, shows the original or the translation, and can read translations aloud.",
+      "start": "Tap Start listening and point your phone at the speaker. That's it!"
+    }
+  },
+  "landing": {
+    "name": "Live Translator",
+    "launch": "Launch translator",
+    "nav": {
+      "about": "About",
+      "features": "Features",
+      "how": "How it works",
+      "why": "Why use it",
+      "access": "Access",
+      "team": "Team"
+    },
+    "hero": {
+      "title": "Hear a talk in any language. Read it in yours.",
+      "body": "Live Translator listens to the speaker and puts translated captions on your phone, a second or two behind their voice. Speech recognition and translation run on the app's own server, so no outside service hears the room.",
+      "secondary": "See how it works",
+      "meetBub": "Show me around"
+    },
+    "demo": {
+      "label": "Example: speech in Spanish, Arabic, Hindi and German appearing as English captions on a phone.",
+      "speaker": "Speaker",
+      "detected": "Speaker, detected",
+      "auto": "Auto-detect",
+      "captions": "Captions in",
+      "live": "Live"
+    },
+    "stats": {
+      "hear": {
+        "value": "100",
+        "label": "languages it can hear"
+      },
+      "read": {
+        "value": "200",
+        "label": "languages to read in"
+      },
+      "delay": {
+        "value": "1–3 s",
+        "label": "from speech to caption"
+      },
+      "third": {
+        "value": "0",
+        "label": "outside services hear your audio"
+      }
+    },
+    "about": {
+      "title": "Why I built this",
+      "p1": "Talks don't wait for you to catch up. Interpretation needs booths, headsets and interpreters booked weeks ahead, so most lectures, panels and sermons have none.",
+      "p2": "Live Translator turns the phone in your pocket into a caption screen. Point it at the speaker and read along in your language, with the original underneath when you want to check a word.",
+      "p3": "When the talk ends, the transcript is yours to keep.",
+      "file": "transcript-2026-11-21-18-30.txt",
+      "transcript": "Live Translator transcript\nDate: 2026-11-21 18:30\nSpeaker: Auto-detect\nCaptions in: English (en)\nCaptions: 3\n\n[00:00:04] Spanish (es)\nBuenos días a todos. Hoy vamos a hablar sobre el cambio climático.\nEnglish: Good morning, everyone. Today we're going to talk about climate change.\n\n[00:00:12] German (de)\nHeute sprechen wir über künstliche Intelligenz in der Medizin.\nEnglish: Today we're talking about artificial intelligence in medicine."
+    },
+    "features": {
+      "title": "What it does",
+      "detect": {
+        "title": "Follows the speaker",
+        "body": "Auto-detect picks up the spoken language and keeps up when a speaker switches languages mid-talk."
+      },
+      "read": {
+        "title": "Captions in 200 languages",
+        "body": "Arabic, Hebrew, Urdu Nastaliq, Chinese, Japanese and Indic scripts each get a proper font and reading direction."
+      },
+      "both": {
+        "title": "Original and translation",
+        "body": "Show the translation, the original, or both side by side when you want to check a word."
+      },
+      "aloud": {
+        "title": "Read aloud",
+        "body": "Your phone's own voice can speak each translation. Plug in earphones and listen instead of reading."
+      },
+      "private": {
+        "title": "Nothing stored",
+        "body": "The server keeps no audio or transcripts. Captions stay on your phone until you close the page."
+      },
+      "save": {
+        "title": "Keep the transcript",
+        "body": "Save the whole session as plain text or Markdown when the talk ends."
+      }
+    },
+    "how": {
+      "title": "How it works",
+      "launch": {
+        "title": "Launch",
+        "body": "Open the translator, read the short notice and enter your access code."
+      },
+      "choose": {
+        "title": "Choose",
+        "body": "Pick the language you want to read. Leave the speaker on auto-detect."
+      },
+      "point": {
+        "title": "Point",
+        "body": "Tap Start listening and hold your phone towards the speaker."
+      },
+      "read": {
+        "title": "Read",
+        "body": "Captions arrive a second or two behind the voice, the newest on the amber line."
+      },
+      "pipe": {
+        "mic": "Your phone's microphone",
+        "server": "This app's server",
+        "stt": "Speech recognition (Whisper)",
+        "mt": "Translation (Opus-MT, NLLB-200)",
+        "screen": "Captions on your screen",
+        "note": "Both models run on the app's own server. Audio is processed as it arrives and never saved."
+      }
+    },
+    "why": {
+      "title": "Why use it",
+      "booth": {
+        "title": "No booth, no headset",
+        "body": "Any talk can have captions, not only the ones with an interpretation budget."
+      },
+      "phone": {
+        "title": "The phone you already have",
+        "body": "It runs in the browser. Nothing to install, and the screen stays awake while you listen."
+      },
+      "room": {
+        "title": "Made for a dark room",
+        "body": "A deep blue screen, warm text and large type that stay easy on the eyes in a dimmed hall."
+      },
+      "server": {
+        "title": "Your words stay put",
+        "body": "Recognition and translation run on one server. No cloud speech service is involved."
+      }
+    },
+    "access": {
+      "title": "Access",
+      "heading": "Invite only for now",
+      "body": "Live Translator runs on a single server, so access is by code. Ask the person who shared it with you."
+    },
+    "team": {
+      "title": "Who made it",
+      "me": {
+        "role": "Design and engineering",
+        "body": "Built the speech pipeline, the caption screen and Bub."
+      },
+      "bub": {
+        "name": "Bub",
+        "role": "Guide",
+        "body": "Says hello in six languages and shows first-timers around."
+      }
+    },
+    "cta": {
+      "title": "Got a talk coming up?",
+      "body": "Launch the translator, pick your language, and point your phone at the stage."
+    },
+    "footer": "© {year} Live Translator. Built by {name}.",
+    "tour": {
+      "hello": "Hi, I'm Bub! This is Live Translator. It turns a speaker's words into live captions in your language, right on your phone.",
+      "demo": "Like this. The speaker's words come in first, then the translation types in on the amber line.",
+      "features": "Here's what it can do: follow language switches, show 200 languages, read aloud and save the transcript.",
+      "how": "Your audio goes to two models on this app's own server, and the captions come straight back to you.",
+      "team": "{name} made the app, and me. Say hi on LinkedIn or GitHub!",
+      "launch": "Ready? Launch the translator and I'll show you around inside."
+    }
   }
 }

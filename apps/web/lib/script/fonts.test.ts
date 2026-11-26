@@ -9,7 +9,7 @@ describe("fontFor", () => {
     expect(fontFor("Jpan", "ja").pkg).toBe("noto-sans-jp");
     expect(fontFor("Hant", "zh-TW").pkg).toBe("noto-sans-tc");
     expect(fontFor("Beng", "as-IN").pkg).toBe("noto-sans-bengali");
-    expect(fontFor("Latn", "en").stack).toBe(`"Noto Sans", system-ui, sans-serif`);
+    expect(fontFor("Latn", "en").stack).toBe(`"Atkinson Hyperlegible Next Variable", "Noto Sans", system-ui, sans-serif`);
     expect(fontFor("Zzzz", null).pkg).toBe("noto-sans");
   });
 

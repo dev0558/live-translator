@@ -24,18 +24,22 @@ export const CaptionText = memo(function CaptionText({ text, lang, final, emphas
 
   useEffect(() => ensureFont(font.pkg), [font.pkg]);
 
-  // Partials are grey; finals are white. Secondary finals stay near-white so "final" never
-  // looks like "still being recognized".
-  const tone = !final ? "text-muted" : emphasis === "primary" ? "text-fg" : "text-fg/90";
+  // Partials are slate with an amber cursor ("still being recognized"); finals are paper white.
+  // The original under a translation is slate too, but never carries the cursor.
+  const tone = !final || emphasis === "secondary" ? "text-muted" : "text-fg";
+  const weight = emphasis === "primary" && final ? "font-[450]" : "font-normal";
   return (
     <p
       lang={lang ?? undefined}
       dir={dir}
       data-script={script}
-      className={`whitespace-pre-wrap break-words text-start ${tone}`}
+      className={`whitespace-pre-wrap break-words text-start ${tone} ${weight}`}
       style={{ fontFamily: font.stack, lineHeight: font.lineHeight, fontSize: `${sizeRem}rem` }}
     >
       {text}
+      {!final && (
+        <span aria-hidden className="ms-1 inline-block h-[0.95em] w-[0.12em] animate-caret bg-accent align-[-0.1em]" />
+      )}
     </p>
   );
 });
