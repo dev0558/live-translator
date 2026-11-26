@@ -1,0 +1,12 @@
+**/node_modules
+**/.next
+**/dist
+**/*.tsbuildinfo
+.env
+.env.*
+!.env.example
+samples
+.git
+apps/web/public/worklets
+playwright-report
+test-results

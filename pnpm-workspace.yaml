@@ -1,0 +1,13 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Dependency install scripts are blocked unless listed here.
+onlyBuiltDependencies:
+  - esbuild
+ignoredBuiltDependencies:
+  - "@parcel/watcher"
+  - "@swc/core"
+  # Ships macOS/Linux CPU binaries in the package; the script only adds GPU builds on Linux.
+  - onnxruntime-node
+  - protobufjs

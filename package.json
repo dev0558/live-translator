@@ -1,0 +1,34 @@
+{
+  "name": "live-translator",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.2",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @lt/server --filter @lt/web dev",
+    "dev:web": "pnpm --filter @lt/web dev",
+    "dev:server": "pnpm --filter @lt/server dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck && tsc -p scripts/tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "stream-file": "tsx scripts/stream-file.ts",
+    "hash-code": "pnpm --filter @lt/server hash-code",
+    "e2e": "playwright test",
+    "gen:readme": "tsx scripts/gen-readme-tables.ts",
+    "make-samples": "tsx scripts/make-samples.ts",
+    "gen:provider-languages": "tsx scripts/gen-provider-languages.ts"
+  },
+  "devDependencies": {
+    "@lt/shared": "workspace:*",
+    "@playwright/test": "1.65.1",
+    "@types/node": "26.6.6",
+    "@types/ws": "8.18.2",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vitest": "5.1.1",
+    "ws": "8.23.0"
+  }
+}

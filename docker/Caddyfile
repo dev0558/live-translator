@@ -1,0 +1,41 @@
+# TLS termination and same-origin routing.
+#   /api/* and /ws -> backend   (WebSocket upgrades are proxied automatically)
+#   everything else -> Next.js
+# "localhost" and IP addresses get certificates from Caddy's internal CA; a public DNS name in
+# SITE_ADDRESS gets a Let's Encrypt certificate automatically.
+{
+	admin off
+	# Clients connecting to a bare IP (phones on a LAN) send no SNI; set DEFAULT_SNI to that IP.
+	default_sni {$DEFAULT_SNI:localhost}
+}
+
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+		-Via
+	}
+
+	@backend path /api/* /ws
+	handle @backend {
+		reverse_proxy server:8080
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+
+	# Access logs must never contain the grant cookie in either direction.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+}

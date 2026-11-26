@@ -1,0 +1,18 @@
+# Development on a phone: HTTPS in front of the natively running dev stack (pnpm dev), so the
+# local Whisper/NLLB models keep the host GPU. Same routing as production: /api and /ws to the
+# backend, everything else to Next.js. Serves on :8443 so it can run beside the full stack.
+{
+	admin off
+	# Clients connecting to a bare IP send no SNI; serve this site's certificate to them.
+	default_sni {$PHONE_SITE_ADDRESS:localhost}
+}
+
+{$PHONE_SITE_ADDRESS:localhost}:8443 {
+	@backend path /api/* /ws
+	handle @backend {
+		reverse_proxy host.docker.internal:8080
+	}
+	handle {
+		reverse_proxy host.docker.internal:3000
+	}
+}

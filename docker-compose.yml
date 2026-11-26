@@ -1,0 +1,80 @@
+# Local production-like stack: https://localhost (and your LAN IP for phones).
+#   docker compose up --build
+name: live-translator
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - "443:443"
+      - "443:443/udp"
+      - "80:80"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      DEFAULT_SNI: ${DEFAULT_SNI:-localhost}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - server
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    restart: unless-stopped
+    expose:
+      - "3000"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/apps/web/.next/cache
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  server:
+    build:
+      context: .
+      dockerfile: docker/server.Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "8080"
+      # Caddy is the single trusted proxy.
+      TRUST_PROXY_HOPS: "1"
+      COOKIE_SECURE: "true"
+      ALLOWED_ORIGINS: ${DOCKER_ALLOWED_ORIGINS:-https://localhost}
+      # The local Whisper/NLLB providers run natively (GPU); containers default to the echo routes.
+      ROUTE_PRIORITY: ${DOCKER_ROUTE_PRIORITY:-echo,echo-stt+echo-translator}
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  # Phone testing against the native dev stack:  docker compose --profile phone up caddy-phone
+  caddy-phone:
+    image: caddy:2.11.9-alpine
+    profiles: [phone]
+    ports:
+      - "8443:8443"
+    environment:
+      PHONE_SITE_ADDRESS: ${PHONE_SITE_ADDRESS:-localhost}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./docker/Caddyfile.phone:/etc/caddy/Caddyfile:ro
+      # Same CA as the main stack, so the phone only needs one root certificate installed.
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
