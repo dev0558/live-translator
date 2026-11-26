@@ -590,7 +590,35 @@ CSP is what gets tested.
 
 ## Deployment
 
-**Coolify, with the real models (recommended).** `docker-compose.coolify.yml` runs the whole app
+### Free hosting on Hugging Face Spaces
+
+A free Docker Space (CPU basic: 2 vCPU, 16 GB RAM) runs the whole app from one image,
+`docker/space.Dockerfile`: whisper.cpp, the backend, the web app and Caddy on port 7860, with
+the translation models baked in. The GitHub Action `.github/workflows/space.yml` copies this
+repository to the Space on every push to `main`, and the Space rebuilds itself.
+
+Trade-offs: 2 shared vCPUs make captions trail the speaker by much more than on a Mac, two talks
+at a time at most, and the Space sleeps after about two days without visitors (the first visit
+then takes a minute or two).
+
+1. On huggingface.co: **New Space**, SDK **Docker**, template **Blank**, hardware **CPU basic
+   (free)**, visibility **Public**. Note its id, for example `your-hf-name/live-translator`.
+2. In the Space's **Settings > Variables and secrets**, add a secret `ACCESS_CODE`: the code
+   listeners type (8+ characters). The container hashes it at start-up and makes its own token
+   key. Optionally add `TOKEN_SECRET` too, so visitors stay signed in across Space restarts.
+3. On huggingface.co: **Settings > Access Tokens > Create new token**, type **Fine-grained**, with
+   write access to that one Space only.
+4. In this GitHub repository's **Settings > Secrets and variables > Actions**, add the secret
+   `HF_TOKEN` (the token from step 3) and the variable `HF_SPACE` (the id from step 1).
+5. **Actions > Deploy to Hugging Face Space > Run workflow.** The first build takes about 15 to 25
+   minutes.
+
+Open the app at `https://<owner>-<space>.hf.space`, not on the Space page: the app refuses to be
+framed, and the microphone needs the direct address.
+
+### Coolify
+
+**Coolify, with the real models.** `docker-compose.coolify.yml` runs the whole app
 on one server's CPU: whisper.cpp for recognition, Opus-MT and NLLB for translation, a small Caddy
 router that keeps `/api` and `/ws` on the same origin, and Coolify's proxy for HTTPS.
 
@@ -699,8 +727,8 @@ The code already has seams for these:
   well above the 2 s target. Hindi recognition with the small Whisper model is poor. Chinese
   comes out in Traditional characters, and is labelled as such.
 - **CPU servers.** Whisper on a CPU is several times slower than on Apple's GPU, so a hosted copy
-  (`docker-compose.coolify.yml`) trails the speaker further. The deployed stack was only tested in
-  Docker on an 8 GB M1, which was swapping: there, captions arrived 45 to 75 s late. Expect much
+  (Hugging Face Space or `docker-compose.coolify.yml`) trails the speaker further. Both were only tested in
+  Docker on an 8 GB M1, which was swapping: there, captions arrived 45 to 100 s late. Expect much
   better on a dedicated 4 vCPU / 8 GB server, but measure it before relying on it.
 - **NLLB license.** The NLLB-200 weights are non-commercial only.
 - **NLLB quality.** Languages that only NLLB writes (Chinese, Japanese, Urdu, Turkish and

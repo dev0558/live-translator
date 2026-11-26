@@ -1,0 +1,43 @@
+# Router inside the all-in-one Space image. Hugging Face's proxy terminates TLS in front of it.
+#   /api/* and /ws -> backend   (WebSocket upgrades are proxied automatically)
+#   everything else -> Next.js
+{
+	admin off
+	auto_https off
+	servers {
+		# Only the Space proxy can reach this port, so keep its X-Forwarded-For and append to it;
+		# the backend (TRUST_PROXY_HOPS=2) then sees each visitor's address for its rate limits.
+		trusted_proxies static 0.0.0.0/0 ::/0
+	}
+}
+
+:7860 {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+		-Via
+	}
+
+	@backend path /api/* /ws
+	handle @backend {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	# Access logs must never contain the grant cookie in either direction.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+}
